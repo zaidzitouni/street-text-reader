@@ -1,0 +1,31 @@
+# docker compose build                       build the image
+# docker compose run --rm ocr read <photo>   run the application (see README)
+# docker compose run --rm docs               compile all documents in docs/
+services:
+  ocr:
+    build: .
+    image: street-text-reader
+    # Files in results/ belong to you. If your id is not 1000, run first:
+    #   export UID GID=$(id -g)
+    user: "${UID:-1000}:${GID:-1000}"
+    volumes:
+      - ./data:/app/data:ro
+      - ./results:/app/results
+
+  docs:
+    image: texlive/texlive:latest
+    profiles: ["docs"]
+    user: "${UID:-1000}:${GID:-1000}"
+    environment:
+      HOME: /tmp
+    working_dir: /project/docs
+    volumes:
+      - ./docs:/project/docs
+      - ./results/benchmark:/project/results/benchmark:ro
+    command:
+      - sh
+      - -ec
+      - |
+        for file in $$(grep -l documentclass */*.tex); do
+          latexmk -cd -pdf -interaction=nonstopmode "$$file"
+        done

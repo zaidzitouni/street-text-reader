@@ -1,0 +1,414 @@
+% =============================================================================
+% Technical report: Reading text in public places for people with low vision
+%
+% Compile (from docs/report/):   latexmk -pdf report.tex
+% The tables, charts and macros come from results/benchmark/, which the command
+% "street-text-reader report" creates. Most numbers in the text are macros and
+% follow a new benchmark. Numbers typed by hand are marked with "% typed".
+% =============================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[british]{babel}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{csquotes}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../figures/}{../../results/benchmark/}}
+\captionsetup{font=small,labelfont=bf}
+\setlist{nosep,leftmargin=*}
+\emergencystretch=3em
+
+\input{../../results/benchmark/numbers.tex}
+\newcommand{\benchmarktable}[1]{\input{../../results/benchmark/#1}}
+\newcommand{\file}[1]{\texttt{#1}}
+
+\title{\textbf{Reading Information in Public Places\\for People with Low Vision}\\[0.4em]
+\large Technical report: detection and recognition of text in street scenes}
+\author{Zitouni Zaid, Zerrif Haitam, Zbayar Ziad}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This project develops a pipeline that extracts the text from a photograph taken in a public place (street plaques, road signs, house numbers, shop signs) and presents it in a form that a person with low vision can read. It uses only classical image processing (filters, histograms, binarization, mathematical morphology, stable extremal regions) with Python, OpenCV, NumPy and SciPy, and the recognition engine Tesseract.
+On \photoCount{} annotated photographs, applying Tesseract directly to the image (the baseline) gives almost nothing usable: a median word F1 of \baseFMedian{} and a median precision of \basePrecision{}. The main problem is neither noise nor contrast but the \emph{scene}: Tesseract invents letters in trees and facades. Finding the text first, and then reading each region separately, raises the median F1 to \finalFMedian{} (95\,\% interval: [\finalFLow; \finalFHigh]) with the final configuration (MSER detection, Otsu binarization, reading region by region). \finalBetter{} photos improve and \finalWorse{} get worse (Wilcoxon test, $p$~\finalP{}). The remaining limits (Arabic script, engraved letters, neon signs, very small text) are analysed one by one.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% -----------------------------------------------------------------------------
+\section{Introduction}
+% -----------------------------------------------------------------------------
+
+\subsection{Context and problem}
+For a person with low vision, finding the way in a city means reading information that was made to be seen: the name of a street, the number of a building, the direction on a sign, the name of a shop. A smartphone can photograph the scene. What remains is to extract the text and to present it in an accessible form.
+
+Optical character recognition (OCR) is a mature technology for scanned documents: white page, black text, horizontal lines, even light. A street photo has none of these properties. The text covers a small part of the image and is surrounded by strong textures (leaves, bricks, vehicles). The light is uneven (shadows, backlight, night), the polarity varies (white letters on blue, black letters on white), the typefaces differ, and perspective distorts the lines.
+
+\subsection{Objectives}
+The specification sets four objectives: improve the readability of the images (noise, contrast), detect the regions that contain text, extract characters and words by OCR, and present the text to the user. It prescribes the tools (Python, OpenCV, NumPy, SciPy, Matplotlib, Tesseract) and asks for a comparison of the methods.
+
+\subsection{Approach and contributions}
+We did not build the pipeline in one piece. We measured what each step adds to an explicit starting point (the baseline), always with the same measures. The result is partly surprising: on the whole image, neither noise reduction nor binarization changes the order of magnitude. Finding the text is the decisive step. The contributions are:
+\begin{itemize}
+\item a set of \photoCount{} freely licensed street photographs, annotated with an explicit rule;
+\item a modular and reproducible pipeline (environment fixed with \texttt{uv}, Docker image);
+\item an evaluation for scenes (precision and recall of words, confidence intervals, paired tests);
+\item an analysis of the failures that separates errors of localization from errors of recognition.
+\end{itemize}
+
+% -----------------------------------------------------------------------------
+\section{Data}
+% -----------------------------------------------------------------------------
+
+\subsection{Collection}
+The images come from Wikimedia Commons, for three reasons: access without an account or key, an explicit licence for each file, and thematic categories (street plaques, house numbers, road signs). The command \texttt{street-text-reader download} queries the interface of Commons and keeps only licences that allow reuse and changes (CC0, public domain, CC~BY, CC~BY-SA; the clauses NC and ND are excluded). It stores author, licence and source page of each file in \file{data/SOURCES.csv}, as CC~BY and CC~BY-SA require. The photos are 1\,280 to 1\,920~px wide.
+
+After a manual selection, the set has \photoCount{} photos in four categories (Table~\ref{tab:data}). It mixes French and Moroccan scenes, including bilingual signs in French and Arabic, with a few photos from other countries.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{lrl}
+\toprule
+Category & Photos & Examples \\
+\midrule
+plaques & 35 & enamelled or engraved street plaques, memorial plaques \\
+signs & 7 & direction signs, road signs \\
+storefronts & 5 & shop signs, posters \\
+numbers & 3 & house numbers \\
+\midrule
+total & 50 & \\
+\bottomrule
+\end{tabular}
+\caption{Composition of the test set.}
+\label{tab:data}
+\end{table}
+
+\subsection{Annotation}\label{sec:annotation}
+Each photo has a file \file{data/ground\_truth/<photo>.txt} with the exact visible text, one line for each line of text. The rule is to annotate \emph{all signage that can be read without zooming} when the photo fills a Full~HD screen, with its accents. Number plates and text on vehicles, stickers, signatures and signs that are partly hidden are left out.
+
+The rule has a direct effect on the scores: text that is readable but not annotated counts as an error when the system reads it correctly. All annotations were therefore compared with the photos a second time. This review corrected 23 passages (for example a zero in place of the letter D of \enquote{Clermont-Fd}, missing accents and a wrong digit in a fax number) and added readable signs to 10 photos. The original files and a list of all changes are in \file{data/}. One question is open: the Tifinagh line on plaques\_036 is not annotated.
+
+\subsection{Limits of the data}
+With \photoCount{} photos, and only 3 to 7 in some categories, the results by category are only indications. Street plaques dominate (70\,\%). We therefore report confidence intervals and draw no conclusions from the small categories. Finally, eight references contain Arabic and two contain Chinese, although the OCR is configured for French and English. These words always count as missed, which lowers the recall. This is deliberate, because it measures the real limit of the system in the Moroccan context.
+
+% -----------------------------------------------------------------------------
+\section{Architecture}
+% -----------------------------------------------------------------------------
+
+The system is a pipeline of six steps (Figure~\ref{fig:pipeline}), each in its own module of the package \file{street\_text\_reader}. The methods of a step are interchangeable and have a name (for example \texttt{nlm}, \texttt{clahe}, \texttt{sauvola}, \texttt{mser}). The experiments can therefore try all combinations without a change of the code.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  block/.style={draw, rounded corners=3pt, minimum width=2.25cm, minimum height=1.25cm, align=center, font=\small, fill=#1},
+  block/.default=gray!8,
+  link/.style={-{Stealth[length=2.2mm]}, thick}]
+\node[block] (a) {1. Acquisition\\\scriptsize gray, 1600 px};
+\node[block=blue!8, right=0.45cm of a] (p) {2. Preprocessing\\\scriptsize noise,\\\scriptsize contrast};
+\node[block=green!10, right=0.45cm of p] (l) {4. Localization\\\scriptsize MSER,\\\scriptsize morphology};
+\node[block=green!10, right=0.45cm of l] (o) {3+5. Binarization\\\scriptsize + OCR\\\scriptsize by region};
+\node[block, right=0.45cm of o] (r) {6. Presentation\\\scriptsize text, reading\\\scriptsize card};
+\node[block=red!8, below=0.9cm of r] (e) {7. Evaluation\\\scriptsize CER, WER, P/R/F1};
+\draw[link, dashed] (a) -- (p); \draw[link, dashed] (p) -- (l); \draw[link] (l) -- (o); \draw[link] (o) -- (r);
+\draw[link] (a.south) -- ++(0,-0.35) -| (l.south);
+\draw[link, dashed] (r) -- (e);
+\end{tikzpicture}
+\caption{Architecture. The numbers are the steps of the specification. The final configuration skips the preprocessing of the whole image (dashed). It applies binarization and OCR to each region that was found, not to the whole image (Section~\ref{sec:results}). The evaluation uses the text that the user receives.}
+\label{fig:pipeline}
+\end{figure}
+
+\paragraph{Modules.}
+\file{acquisition.py} (step 1), \file{preprocessing.py} (2), \file{binarization.py} (3), \file{detection.py} (4), \file{recognition.py} (5), \file{presentation.py} (6), \file{evaluation.py}, \file{statistics.py} and \file{image\_metrics.py} (7), \file{plots.py} (figures). \file{pipeline.py} joins the steps, and the folder \file{experiments/} holds the comparisons.
+
+\paragraph{Reproducibility.}
+The exact versions of the libraries are fixed in \file{uv.lock} (Python~3.14). A Docker image also contains Tesseract and its language data (French, English, Arabic), the only dependency outside Python. OpenCV~5.0 is excluded: its MSER detector returns no region at all, even for perfectly sharp text. We found this defect during the project; it would have falsified the comparison of the detectors. OpenCV~5.1 finds exactly the same regions as version 4.14 on all \photoCount{} photos.
+
+% -----------------------------------------------------------------------------
+\section{Methods}
+% -----------------------------------------------------------------------------
+
+\subsection{Acquisition}
+The image is decoded in a way that also supports paths with accents under Windows, converted to gray and reduced so that its longer side has 1\,600~px (area interpolation). All parameters in pixels (sizes of filters, tiles and structuring elements) then mean the same for every photo.
+
+\subsection{Preprocessing}
+
+\paragraph{Estimating the noise.} To adapt the strength of the noise reduction, the standard deviation of the noise is estimated with the method of Immerkær~\cite{immerkaer}. It convolves the image with a mask that cancels flat areas and slopes:
+\[
+\hat\sigma = \sqrt{\frac{\pi}{2}}\,\frac{1}{6(W-2)(H-2)}\sum_{x,y}\bigl|(I * M)(x,y)\bigr|,\qquad
+M=\begin{pmatrix}1&-2&1\\-2&4&-2\\1&-2&1\end{pmatrix}.
+\]
+
+\paragraph{Noise reduction.} Four filters are compared:
+\begin{itemize}
+\item \textbf{Gaussian}: the reference; it smooths the noise, but also the edges of the letters;
+\item \textbf{median} ($3\times3$): suited to impulse noise (dust, dead pixels); it preserves edges fairly well;
+\item \textbf{bilateral}~\cite{bilateral}: a mean that is weighted by the distance and by the difference in intensity, so that flat areas are smoothed without crossing edges;
+\item \textbf{non-local means} (NLM)~\cite{nlm}: each pixel becomes a mean of pixels with a similar \emph{neighbourhood}, searched in a window of $21\times21$; the strength $h$ is $1.2\,\hat\sigma$, so that a clean image is not smoothed too much.
+\end{itemize}
+
+\paragraph{Contrast.} Global histogram equalization spreads the cumulative histogram over $[0,255]$. It saturates bright areas when the light is uneven. \textbf{CLAHE}~\cite{clahe} equalizes by tiles ($8\times8$, about 200~px, the size of a plaque) and limits the slope of the transformation (\emph{clip limit} 2), which keeps the noise from being amplified. We also test an automatic gamma correction ($\gamma = \ln 0.5 / \ln \bar I$, which moves the mean towards 128) and a linear stretch between the percentiles 2 and 98.
+
+\paragraph{Validation with known noise.} To judge the filters without the OCR, a clean image (estimated noise $\hat\sigma \le 6$) serves as the reference. We add a known noise and measure the SSIM~\cite{ssim} between the reference and the filtered image. A noisy reference would be unfair to a good filter, which would also remove the original noise. On the 44 photos that are clean enough, NLM is best against Gaussian noise with $\sigma=15$: a mean SSIM of 0.81, compared with 0.48 without a filter, 0.80 for the bilateral filter and 0.78 for the Gaussian filter. The median is best against 5\,\% impulse noise: 0.89, compared with 0.61 for NLM and 0.35 for the bilateral filter, which preserves the wrong pixels like edges. This agrees with the theory. NLM is expensive, however: about 0.5~s per image, compared with 20~ms for the bilateral filter. Figure~\ref{fig:denoising} shows the effect on engraved letters. % typed
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{denoising_zoom_024.png}
+\caption{Engraved plaque (plaques\_024, estimated noise $\hat\sigma \approx 8.7$) after each filter. The Gaussian filter blurs the edges of the letters. The bilateral filter and above all NLM smooth the grain of the marble and keep the edges.}
+\label{fig:denoising}
+\end{figure}
+
+\subsection{Binarization}\label{sec:binarization}
+Binarization assigns each pixel to text (black) or ground (white) by comparing it with a threshold $T$, which is global or local.
+
+\paragraph{Global methods.} The \textbf{fixed threshold} ($T=127$) is the naive reference. The method of \textbf{Otsu}~\cite{otsu} chooses the threshold that maximises the variance between the classes,
+\[ T^\ast = \arg\max_T\; \omega_0(T)\,\omega_1(T)\,\bigl(\mu_0(T)-\mu_1(T)\bigr)^2, \]
+where $\omega_i$ and $\mu_i$ are the shares and means of the two classes. It works well when the histogram has two clear modes. The \textbf{triangle} method~\cite{triangle} puts the threshold at the foot of the main peak; it suits images in which text is a small minority. Figure~\ref{fig:histogram} shows why a single threshold fails with a shadow: the histogram does have two modes, but they are the \emph{shadow} and the \emph{light}, not the text and the ground. Otsu's threshold therefore separates the shadow from the rest, not the letters from the plaque.
+
+\paragraph{Local methods.} The threshold is calculated in a window of $w\times w$ around each pixel, from the local mean $m$ and standard deviation $s$ (separable mean filters of SciPy, $s^2 = \overline{I^2} - \bar I^2$):
+\begin{align*}
+\text{mean} - C &: T = m - C, \\
+\text{Niblack~\cite{niblack}} &: T = m + k\,s,\quad k=-0.2, \\
+\text{Sauvola~\cite{sauvola}} &: T = m\left(1 + k\left(\tfrac{s}{R}-1\right)\right),\quad k=0.5,\; R=128.
+\end{align*}
+Niblack turns the grain of a flat ground into false text, because $T \approx m$ for small $s$. Sauvola corrects this: for $s \ll R$, the threshold falls clearly below the mean, and the ground stays white. The window must cover a character and some ground. We use $w \approx 1.8$ times the height of the characters: 51~px on the whole image, and a value derived from the height of the region for the OCR by region.
+
+\paragraph{Polarity.} These formulas expect dark text on a light ground, but many plaques have white letters on blue. A first heuristic (the majority colour at the edges of the image) failed on whole photos, where the edge shows the wall and not the plaque. The final rule uses a property of text: after an Otsu binarization of the most textured area, \emph{the class that forms more objects of the size of a character is the text}. It gave the right polarity in the six cases that we tested (three whole photos and three cropped plaques).
+
+\paragraph{Morphological cleaning.} A $2\times2$ opening and a filter of the connected components by area remove isolated points. More important, we remove \emph{large hollow} components (bounding box above 20\,\% of the image, less than 15\,\% filled) and \emph{long lines} (elongation above 15). Local methods bring out the frame of a plaque, and Tesseract then takes the text \enquote{in a box} for a table and returns nothing. On our synthetic test images, this cleaning alone turned an empty result of the local methods into a correct reading.
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}{0.62\linewidth}\includegraphics[width=\linewidth]{binarization_024.png}\end{subfigure}\hfill
+\begin{subfigure}{0.36\linewidth}\includegraphics[width=\linewidth]{histogram_024.png}\end{subfigure}
+\caption{Plaque below a shadow (plaques\_024), after NLM and CLAHE. Left: the global thresholds turn the whole shadow black. The local methods remove the shadow, but turn the masonry into black strokes, which Tesseract reads as letters. Right: the two modes of the histogram are the shadow and the light.}
+\label{fig:histogram}
+\end{figure}
+
+\subsection{Localization}\label{sec:localization}
+Two detectors are compared. Both propose boxes, one for each line of text, which a common step then checks.
+
+\paragraph{Mathematical morphology.} The morphological gradient (dilation minus erosion with a $3\times3$ element) is strong at the edges of letters; Otsu's method binarizes it. Long horizontal lines (edges of signs, cornices) are extracted by an opening with a segment of 4\,\% of the width and subtracted. Otherwise the next step would join the letters to the frame of the sign. A \textbf{closing} with a horizontal element (2\,\% of the width $\times$ 3~px) joins the letters of a line without joining two lines. The outer contours are the candidates, filtered by height, aspect ratio and fill.
+
+\paragraph{MSER.} A letter is a homogeneous region that is clearly separated from its ground: its shape stays stable when the threshold changes. Maximally stable extremal regions (MSER)~\cite{mser} are exactly such regions, whatever the polarity. After bilateral smoothing (without it, noise makes the regions unstable), we keep the regions with the shape of a letter and join them into lines with union-find: two letters are linked if their heights are similar (ratio of at most 1.5), their centres are aligned, and the gap is at most 1.2 times their height. This approach with connected components follows the spirit of~\cite{neumann}.
+
+\paragraph{Image pyramid.} The kernels have a fixed size in pixels, which suits letters of 10 to 30~px. Large plaques photographed from nearby (letters of 70~px) broke into horizontal strips. The detection therefore also runs on the image at half and at a quarter of its size, and the boxes are scaled back.
+
+\paragraph{Check by character segmentation.} Both detectors also find leaves, railings and windows. Each candidate is binarized (Otsu, automatic polarity) and split into connected components. It is kept only if it contains at least two components of the size of a character, with similar heights (within 30\,\% of the median) and a common base line (standard deviation below 25\,\% of the height). Leaves produce components of all sizes without alignment. If the check fails, a \textbf{horizontal projection profile} of the characters tries to separate two lines in one box, such as \enquote{RANDAN / BRUGHEAS}.
+
+\paragraph{Additional channels (option).} The conversion to gray keeps only the luminance. Text that differs from its ground only in colour becomes almost invisible (Figure~\ref{fig:color}). As an option, the detection also runs on the $b$ channel of the Lab space (yellow to blue) and on the image after CLAHE. Each region is then read in the channel in which it is separated best from its ground, measured by Otsu's criterion $\eta = \sigma_B^2/\sigma_T^2$.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{color_channel_016.png}
+\caption{White letters on a gold plaque (plaques\_016): hard to separate in gray, clearer in the $b$ channel of Lab. The contrast of the right image is stretched for display.}
+\label{fig:color}
+\end{figure}
+
+\subsection{Recognition by region}
+Each region is cropped with a margin of 25\,\% of its height, scaled so that the line is 48~px high (Tesseract reads characters of about 30 to 40~px best), binarized alone, and cleaned of every object that \emph{touches the edge} (frame, arrow, post). Because of the margin, a real letter never touches the edge. Tesseract~\cite{tesseract} runs in the mode for a single line (\texttt{-{}-psm 7}, languages \texttt{fra+eng}). It returns a confidence for each word; only words with a confidence of at least 50 and at least one letter or digit are kept. Figure~\ref{fig:regions} shows the regions as Tesseract receives them.
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}{0.6\linewidth}\includegraphics[width=\linewidth]{detection_006.png}\caption{Detection: MSER (left), morphology (right). Thin red: rejected candidates; green: accepted regions.}\end{subfigure}\hfill
+\begin{subfigure}{0.36\linewidth}\centering\includegraphics[width=\linewidth,height=9.5cm,keepaspectratio]{regions_006.png}\caption{Regions for Tesseract, text and confidence.}\end{subfigure}
+\caption{Localization and reading by region on a signpost.}
+\label{fig:regions}
+\end{figure}
+
+\subsection{Presentation}
+A last filter removes lines without a digit and without a word of three letters, which often come from pictograms, and lines that occur twice. The text is then presented in three ways: as a plain text file (for a screen reader or speech synthesis), in the terminal with one piece of information per line, and as a \emph{reading card} (Figure~\ref{fig:card}). The card follows the recommendations for low vision (WCAG~2, criteria 1.4.3 and 1.4.6): very large letters without serifs, yellow on black (contrast 16.6:1, above the 7:1 of level AAA). The photo with numbered regions lets a companion check where each line comes from.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{card_006.png}
+\caption{Reading card of the command \texttt{street-text-reader read}. The number of a line is the number of its region in the photo. Line~6 shows an error: the sign says \enquote{D1093}.}
+\label{fig:card}
+\end{figure}
+
+% -----------------------------------------------------------------------------
+\section{Evaluation}
+% -----------------------------------------------------------------------------
+
+\subsection{Measures}
+The text that the user receives, $h$, is compared with the reference $r$. Both are first brought to lower case and to one Unicode form, and punctuation around words is removed. Accents count.
+\begin{itemize}
+\item \textbf{CER} (character error rate): $\mathrm{CER} = d_{\mathrm{Lev}}(r,h)/|r|$, the Levenshtein distance (insertions, deletions, substitutions) divided by the length of the reference. It can exceed 1, because each invented character is an insertion.
+\item \textbf{WER}: the same calculation with words.
+\item \textbf{Precision, recall and F1 of the words}, calculated on multisets, \emph{whatever the order}:
+\[ P = \frac{|R \cap H|}{|H|},\qquad \mathrm{Recall} = \frac{|R \cap H|}{|R|},\qquad F_1 = \frac{2\,P\cdot\mathrm{Recall}}{P+\mathrm{Recall}}. \]
+\end{itemize}
+CER and WER punish text that was read correctly but in another order, which is common in scenes with several signs. They are also dominated by inventions: one image with 200 invented words is enough to make the mean explode. The \textbf{word F1} is therefore the main measure. The \textbf{recall} answers the question of the user \enquote{how much of the displayed information do I receive?}, and the \textbf{precision} answers \enquote{can I trust what is read?}. We do not use the IoU of the boxes, because the positions of the text are not annotated.
+
+\subsection{Statistics}
+The distributions are very skewed (many F1 values are zero), so we report median and mean. A 95\,\% confidence interval of the median F1 is estimated by bootstrap (2\,000 draws of the photos with replacement). Each configuration is compared with the baseline \emph{on the same photos}: number of better, equal and worse photos, and the signed-rank test of Wilcoxon, which is paired and needs no normal distribution. The $p$ values are not corrected for the number of comparisons.
+
+\subsection{A note of caution}\label{sec:caution}
+The settings of the localization were first chosen on six images (three real, three synthetic). On these six, morphology was clearly better than MSER (median F1 of 0.59 against 0.40, with an earlier version of the measure). On the fifty photos it is the other way round (Section~\ref{sec:loc}). A setting that was chosen on a few examples does not generalise.
+
+For the same reason, our final score is optimistic. The settings, the final configuration and the corrections of Section~\ref{sec:failures} were chosen on the same \photoCount{} photos that measure them. A fair estimate needs new photos that are used only once.
+
+% -----------------------------------------------------------------------------
+\section{Results}\label{sec:results}
+% -----------------------------------------------------------------------------
+
+\subsection{Baseline: Tesseract on the unchanged photo}
+The baseline applies Tesseract to the original photo (colour, full resolution, no processing). Two segmentation modes are measured: \texttt{psm~3}, the default, which expects a structured page, and \texttt{psm~11}, which looks for scattered text without a layout.
+
+Both fail, in opposite ways. With \texttt{psm~3}, Tesseract returns nothing for 32 of the 50 photos: it looks for paragraphs and finds none. With \texttt{psm~11} it finds more text (median recall \baseRecall), but it reads 5\,586 \enquote{words} where 367 are expected, 15 times too many, because it sees letters in trees, facades and paving stones. The median precision is \basePrecision{} and the median CER \baseCER{}. Only a few photos are read well ($F_1 \ge 0.5$): five with \texttt{psm~3} and three with \texttt{psm~11}, for example the plaques of Rue Mère Teresa and Impasse de la Poissonnerie and the sign \enquote{Bell Street}. For 41 photos with \texttt{psm~3} and 21 with \texttt{psm~11}, no expected word is found. % typed
+
+This finding directs everything that follows: Tesseract \emph{can} read this text. What prevents it is the rest of the image.
+
+\benchmarktable{table_main.tex}
+
+\subsection{Preprocessing and binarization of the whole image}
+Tables~\ref{tab:preprocessing} and~\ref{tab:binarization} show steps 2 and 3 on the whole image, always read with \texttt{psm~11}.
+
+\paragraph{Preprocessing.} The conversion to gray with a reduction to 1\,600~px (\enquote{none + none}) already doubles the median F1 (0.037 against \baseFMedian{}), although the difference is not significant (21 photos better, 11 worse, $p = 0.07$). The best combination, bilateral filter and CLAHE, reaches 0.042 (24 better, 9 worse, $p = 0.01$). In absolute terms these gains are tiny. The median precision stays near 2\,\%, because an improvement of the whole image also improves the trees and facades, where Tesseract keeps inventing letters. Global histogram equalization alone is no better than the baseline (17 better, 16 worse). % typed
+
+\paragraph{Binarization.} After NLM and CLAHE, no binarization improves on the median F1 that Tesseract reaches when it binarizes the image itself (0.022). Otsu is slightly better on average only (0.091 against 0.085), without a significant difference. The local methods do harm: local mean, Gaussian mean, Niblack and Sauvola make 26 to 28 of the 50 photos worse than the baseline ($p < 0.01$). Figure~\ref{fig:histogram} shows the reason. By following local variations, they turn every texture (masonry, leaves, plaster) into black strokes, which become false letters. A local binarization only makes sense in a region that really contains text. % typed
+
+\benchmarktable{table_preprocessing.tex}
+\benchmarktable{table_binarization.tex}
+
+\subsection{Localization and reading by region}\label{sec:loc}
+Table~\ref{tab:localization} compares the two detectors, their union and three binarizations by region. It also contains the first version of the settings (\texttt{localization\_v1}: minimum height 0.8\,\%, no limit of regions) and the optional channels (\texttt{localization\_channels}). There are five findings.
+
+\begin{enumerate}
+\item \textbf{Localization changes the results.} All variants are significantly better than the baseline. The final configuration raises the median F1 from \baseFMedian{} to \finalFMedian{} and the median precision from \basePrecision{} to \finalPrecision{}, and also the recall (\baseRecall{} to \finalRecall). It improves \finalBetter{} photos, leaves \finalEqual{} unchanged and makes \finalWorse{} worse.
+\item \textbf{MSER is better than morphology.} Photo by photo and with Otsu, MSER is better on 18 and worse on 8 ($p = 0.04$). Morphology is attracted by leaves: on one scene with shops (storefronts\_010) it proposes 452 candidates, compared with 45 for MSER. % typed
+\item \textbf{Joining the detectors brings no clear gain.} The union with Otsu has a slightly higher median F1 (0.436), but MSER alone has the higher mean F1 and median precision. Photo by photo the two are equal (11 better, 10 worse, $p = 0.90$). The union reads 26 regions per photo instead of 17. We keep the simpler and faster MSER. % typed
+\item \textbf{After localization, the binarization matters little.} Without binarization (Tesseract binarizes the region itself), with Otsu or with Sauvola, the intervals of the median F1 overlap widely, and no paired difference is significant. In a small region the light is nearly even, so a global threshold works again, unlike on the whole image (Section~\ref{sec:binarization}). We choose Otsu because of its higher median recall (0.40 against 0.28), and stress that the difference in F1 is not significant. % typed
+\item \textbf{The corrections of the second version mainly limit the worst case.} A lower minimum height and a limit of 40 regions do not change the quality significantly (8 photos better, 37 equal, 5 worse, $p = 0.61$, first version compared with the second). The first version sent up to 103 regions of one photo to Tesseract. % typed
+\end{enumerate}
+
+\benchmarktable{table_localization.tex}
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}{0.57\linewidth}\includegraphics[width=\linewidth]{progress.pdf}\end{subfigure}\hfill
+\begin{subfigure}{0.41\linewidth}\includegraphics[width=\linewidth]{precision_recall.pdf}\end{subfigure}
+\caption{Left: median word F1 with 95\,\% confidence interval by step. Right: mean precision and recall of all configurations. Localization moves the configurations upwards and to the right.}
+\label{fig:progress}
+\end{figure}
+
+\subsection{Results by category}
+Table~\ref{tab:categories} shows the results by category. Plaques and signs, 42 of the 50 photos, improve clearly in precision and recall. Storefronts are the exception: two of the five photos are read fairly well ($F_1$ of 0.59 and 0.58), but the other three give no correct word, so the medians fall to zero. Their decorative typefaces, neon signs and slanted texts escape the detector, whereas the baseline read a part of them among many inventions. Of the three photos with house numbers, only one gives a correct word. These two small categories allow no firm conclusion, but they show where the localization must improve. % typed
+
+\benchmarktable{table_categories.tex}
+
+\subsection{Analysis of the failures}\label{sec:failures}
+Seven photos have $F_1=0$ in every configuration of Table~\ref{tab:localization}; two more (plaques\_016 and plaques\_024) have $F_1=0$ in the final configuration, but not with the additional channels. For each of these nine photos, we gave Tesseract the text cropped by hand. If Tesseract reads the crop, the failure comes from the \emph{localization} and can be corrected. Otherwise it comes from the \emph{recognition} and goes beyond the prescribed tools (Table~\ref{tab:failures}, Figure~\ref{fig:failures}).
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabular}{p{2.4cm}p{5.2cm}p{2.3cm}p{4.3cm}}
+\toprule
+Photo & Cause & Type & Result with a crop by hand \\
+\midrule
+plaques\_016 & white letters on gold: little contrast in luminance & localization & \enquote{DU} read in the $b$ channel; $F_1$ = 0.40 with the channels \\
+plaques\_036 & small sign against the light & localization & \enquote{DOUAR} read correctly \\
+plaques\_032 & Arabic (STOP): the detector expects separate letters & localization & read correctly with the language \texttt{ara} \\
+numbers\_003 & hand-painted, words close together & localization & \enquote{Sta. Maria} read when enlarged 3 times \\
+plaques\_024 & engraved letters, visible only by their shadows & both & \enquote{PALATINE} read, \enquote{RUE} not; $F_1$ = 0.33 with the channels \\
+plaques\_042 & a cable between two words, sculpted letters & recognition & \enquote{Gnawa!Blues} as one word \\
+plaques\_041 & Arabic painted by hand & recognition & nothing \\
+storefronts\_007 & neon at night, hollow and cursive letters & recognition & no word \\
+plaques\_043 & text 6 to 8~px high & recognition & \enquote{Nosador} for \enquote{mogador} \\
+\bottomrule
+\end{tabular}
+\caption{Diagnosis of nine photos without a correct word in the final configuration.}
+\label{tab:failures}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{failures.png}
+\caption{Text of six difficult photos, cropped by hand.}
+\label{fig:failures}
+\end{figure}
+
+This analysis led to three changes. The minimum height of a line was lowered from 0.8\,\% to 0.5\,\% of the image height. A limit of 40 regions per photo restricts the computing time. The additional channels became an option. In an earlier test on 13 photos they looked promising. On all \photoCount{} photos they are not: the median F1 falls from \finalFMedian{} to 0.333 (9 photos better, 18 worse, $p = 0.12$), because they create false regions, and the time doubles. They help with single photos such as plaques\_016 and plaques\_024 and therefore stay available, but switched off. % typed
+
+\subsection{Computing time}
+On a computer with two processor cores, the final configuration needs 1.7~s per photo on average and 7.2~s in the worst case. Most of the time is spent in Tesseract, which is called once per region; the regions are read in parallel. Without the limit of regions the worst case is 10.4~s, and with the additional channels 24.5~s. The baseline needs 1.2~s on average. % typed
+
+% -----------------------------------------------------------------------------
+\section{Discussion}
+% -----------------------------------------------------------------------------
+
+\paragraph{What the results show.} In a street scene, the main difficulty of OCR is not the quality of the image but the separation of the text from everything else. Classical improvements (noise, contrast, binarization) remain useful, but \emph{inside} the regions of text, once these have been found. Mathematical morphology and connected components play a central role in finding them: removal of lines, closing, checking the regularity of characters, projection profiles.
+
+\paragraph{Limits.} The final median F1 remains modest in absolute terms: in the median photo, two of five words are found, and half of the words read are correct. 15 photos have an F1 of zero. The known causes are Arabic script, which is very common in Morocco, engraved or raised letters, artificial light at night, very small text and decorative typefaces. A line needs at least two characters, so single-digit house numbers are never found. The data set is small, above all for numbers and storefronts, the annotation rule influences the scores, and the final score is optimistic (Section~\ref{sec:caution}). % typed
+
+\paragraph{Outlook.}
+\begin{itemize}
+\item \textbf{New photos}: measure the final configuration once on photos that played no part in its development.
+\item \textbf{Arabic script}: adapt the check of the lines to cursive scripts (wide components, one per word) and use the language \texttt{ara} of Tesseract for these regions.
+\item \textbf{Learned detectors}: detectors with neural networks (EAST, CRAFT, DBNet) are designed for scenes. They are outside the prescribed tools, but the localization can be replaced without a change to the rest of the pipeline.
+\item \textbf{Speech}: connect speech synthesis to the plain text.
+\item \textbf{Real time}: read only the regions near the centre of the image, where the user is aiming.
+\end{itemize}
+
+% -----------------------------------------------------------------------------
+\section{Conclusion}
+% -----------------------------------------------------------------------------
+We built a complete pipeline from the photograph to an accessible presentation and measured what each step adds. The baseline shows that Tesseract alone is unusable on street scenes (median F1 \baseFMedian). Finding the text with MSER, checking it by segmenting the characters, and reading region by region raise this score to \finalFMedian{}, about \factorF{} times as much, with an improvement on \finalBetter{} of \photoCount{} photos. The analysis of the failures shows what the classical techniques can do and what comes next: support for Arabic and a detection that is more robust to light.
+
+% -----------------------------------------------------------------------------
+\appendix
+\section{Usage}
+% -----------------------------------------------------------------------------
+\begin{verbatim}
+uv sync                                               # install
+uv run street-text-reader read photo.jpg --card c.png # read a photo
+uv run street-text-reader baseline                    # step 1
+uv run street-text-reader preprocess --ocr            # step 2
+uv run street-text-reader binarize --ocr              # step 3
+uv run street-text-reader localize                    # step 4
+uv run street-text-reader report                      # tables and charts
+uv run python docs/make_figures.py                    # other figures
+cd docs/report && latexmk -pdf report.tex             # this document
+\end{verbatim}
+The two additional variants of Table~\ref{tab:localization}:
+\begin{verbatim}
+uv run street-text-reader localize --detectors mser --binarizations otsu \
+    --min-height 0.008 --max-regions 0 --output results/localization_v1
+uv run street-text-reader localize --detectors mser --binarizations otsu \
+    --channels b_lab clahe --output results/localization_channels
+\end{verbatim}
+
+% -----------------------------------------------------------------------------
+\begin{thebibliography}{99}
+\small
+\bibitem{otsu} N.~Otsu. A threshold selection method from gray-level histograms. \emph{IEEE Trans. Systems, Man, and Cybernetics}, 9(1):62--66, 1979.
+\bibitem{triangle} G.~W.~Zack, W.~E.~Rogers, S.~A.~Latt. Automatic measurement of sister chromatid exchange frequency. \emph{J. Histochemistry \& Cytochemistry}, 25(7):741--753, 1977.
+\bibitem{niblack} W.~Niblack. \emph{An Introduction to Digital Image Processing}. Prentice Hall, 1986.
+\bibitem{sauvola} J.~Sauvola, M.~Pietikäinen. Adaptive document image binarization. \emph{Pattern Recognition}, 33(2):225--236, 2000.
+\bibitem{bilateral} C.~Tomasi, R.~Manduchi. Bilateral filtering for gray and color images. \emph{ICCV}, 1998.
+\bibitem{nlm} A.~Buades, B.~Coll, J.-M.~Morel. A non-local algorithm for image denoising. \emph{CVPR}, 2005.
+\bibitem{clahe} K.~Zuiderveld. Contrast limited adaptive histogram equalization. In \emph{Graphics Gems IV}, Academic Press, 1994.
+\bibitem{immerkaer} J.~Immerkær. Fast noise variance estimation. \emph{Computer Vision and Image Understanding}, 64(2):300--302, 1996.
+\bibitem{ssim} Z.~Wang, A.~C.~Bovik, H.~R.~Sheikh, E.~P.~Simoncelli. Image quality assessment: from error visibility to structural similarity. \emph{IEEE Trans. Image Processing}, 13(4):600--612, 2004.
+\bibitem{mser} J.~Matas, O.~Chum, M.~Urban, T.~Pajdla. Robust wide baseline stereo from maximally stable extremal regions. \emph{BMVC}, 2002.
+\bibitem{neumann} L.~Neumann, J.~Matas. Real-time scene text localization and recognition. \emph{CVPR}, 2012.
+\bibitem{tesseract} R.~Smith. An overview of the Tesseract OCR engine. \emph{ICDAR}, 2007.
+\end{thebibliography}
+
+\end{document}

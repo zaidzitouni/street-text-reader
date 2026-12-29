@@ -1,0 +1,7 @@
+# Only the files that the Dockerfile copies are needed.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+**/__pycache__/

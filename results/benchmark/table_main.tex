@@ -1,0 +1,18 @@
+\begin{table}[htbp]
+\centering
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+Configuration & Median F1 [95\,\% CI] & Mean F1 & Median prec. & Median recall & Median CER & $+/=/-$ & $p$ \\
+\midrule
+baseline: psm 3 & 0.00 [0.00\,; 0.00] & 0.10 & 0.00 & 0.00 & 1.00 & 7/22/21 & 0.055 \\
+baseline: psm 11 & 0.02 [0.00\,; 0.04] & 0.10 & 0.01 & 0.14 & 3.96 & \multicolumn{2}{c}{reference} \\
+preprocessing: bilateral + clahe & 0.04 [0.01\,; 0.08] & 0.12 & 0.02 & 0.21 & 2.27 & 24/17/9 & 0.012 \\
+binarization: gray (Tesseract) & 0.02 [0.01\,; 0.04] & 0.09 & 0.01 & 0.23 & 5.42 & 21/12/17 & 0.511 \\
+localization: mser + otsu & 0.42 [0.17\,; 0.57] & 0.38 & 0.50 & 0.40 & 0.60 & 31/13/6 & $<$\,0.001 \\
+\bottomrule
+\end{tabular}}
+\caption{Progress from the baseline to the final configuration (50 photos). Steps 2 and 3 show the best configuration of the step. $+/=/-$: photos with a better, equal or worse F1 than the baseline psm 11; $p$: paired signed-rank test of Wilcoxon.}
+\label{tab:main}
+\end{table}

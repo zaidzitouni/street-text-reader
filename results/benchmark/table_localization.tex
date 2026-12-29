@@ -1,0 +1,24 @@
+\begin{table}[htbp]
+\centering
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+Configuration & Median F1 [95\,\% CI] & Mean F1 & Median prec. & Median recall & Median CER & $+/=/-$ & $p$ \\
+\midrule
+localization: union + otsu & 0.44 [0.17\,; 0.57] & 0.38 & 0.40 & 0.40 & 0.61 & 30/13/7 & $<$\,0.001 \\
+localization: mser + otsu & 0.42 [0.17\,; 0.57] & 0.38 & 0.50 & 0.40 & 0.60 & 31/13/6 & $<$\,0.001 \\
+localization: mser + none & 0.40 [0.17\,; 0.50] & 0.37 & 0.50 & 0.28 & 0.72 & 34/10/6 & $<$\,0.001 \\
+localization\_v1: mser + otsu & 0.36 [0.20\,; 0.45] & 0.37 & 0.50 & 0.32 & 0.65 & 31/13/6 & $<$\,0.001 \\
+localization: union + none & 0.35 [0.20\,; 0.40] & 0.34 & 0.33 & 0.33 & 0.72 & 34/8/8 & $<$\,0.001 \\
+localization: mser + sauvola & 0.33 [0.13\,; 0.50] & 0.35 & 0.37 & 0.28 & 0.71 & 29/14/7 & $<$\,0.001 \\
+localization\_channels: mser + otsu & 0.33 [0.17\,; 0.45] & 0.35 & 0.33 & 0.33 & 0.65 & 30/10/10 & $<$\,0.001 \\
+localization: union + sauvola & 0.30 [0.00\,; 0.41] & 0.30 & 0.33 & 0.23 & 0.80 & 27/14/9 & $<$\,0.001 \\
+localization: morphology + none & 0.21 [0.00\,; 0.33] & 0.24 & 0.33 & 0.12 & 0.78 & 26/14/10 & $<$\,0.001 \\
+localization: morphology + otsu & 0.19 [0.00\,; 0.45] & 0.30 & 0.29 & 0.14 & 0.66 & 25/16/9 & $<$\,0.001 \\
+localization: morphology + sauvola & 0.05 [0.00\,; 0.29] & 0.21 & 0.08 & 0.03 & 0.83 & 22/16/12 & 0.017 \\
+\bottomrule
+\end{tabular}}
+\caption{Variants of localization and binarization by region (50 photos).}
+\label{tab:localization}
+\end{table}

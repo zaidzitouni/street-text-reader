@@ -1,0 +1,41 @@
+photo,status,before,after_or_missing_text,reason
+numbers_003,corrected,Rogai Nos,Rogai Nós,accent is visible
+numbers_003,corrected,Sta Maria,Sta. Maria,missing full stop
+numbers_003,left out,,Signature Belisa Rodrigues JAN 2024,"signature of the painter, not a sign"
+numbers_005,added,,133 / JR東日本大飯店 台北,sign that is readable without zooming
+numbers_010,added,,台中市北屯區 / 房屋稅籍牌,sign that is readable without zooming
+plaques_003,corrected,FRANCAISE,FRANÇAISE,cedilla is visible
+plaques_004,corrected,17e ARRt,17e Arrt,capital and small letters as on the plaque
+plaques_005,corrected,3.me ARR.t,3me Arrt,one spelling for this abbreviation
+plaques_008,corrected,8.me ARR.t,8me Arrt,one spelling for this abbreviation
+plaques_009,corrected,13.me Arr.t,13me Arrt,one spelling for this abbreviation
+plaques_013,corrected,12me Arr t,12me Arrt,one spelling for this abbreviation
+plaques_014,corrected,4e Arr t,4e Arrt,one spelling for this abbreviation
+plaques_015,corrected,2e Arr t,2e Arrt,one spelling for this abbreviation
+plaques_017,added,,T. 01 40 51 78 52 / Fondé en 1512,sign that is readable without zooming
+plaques_019,corrected,13e Arr t,13e Arrt,one spelling for this abbreviation
+plaques_020,corrected,PREFET,PRÉFET,accent is visible
+plaques_023,corrected,4me ARR,4me Arr.,one spelling for this abbreviation
+plaques_023,corrected,PREVOT,PRÉVÔT,accents are visible
+plaques_023,left out,,Sticker LE SOUFFLE; diaeresis on RUË (two engraved plaques),sticker; the dots on RUE are decoration
+plaques_024,left out,,Decorative dots on U and I,"decoration, no text"
+plaques_025,corrected,MATHEMATICIEN,MATHÉMATICIEN,accent is visible
+plaques_027,left out,,"Dates and INVENTEUR DU TÉLÉGRAPHE AÉRIEN, INAUGURÉ EN 1794 (small)",letters about 5 px high; the dates cannot be read
+plaques_030,left out,,Two stickers,stickers
+plaques_031,corrected,0524866273,0524886273,wrong digit
+plaques_033,added,,AMBASSADE DE FRANCE,sign that is readable without zooming
+plaques_036,to decide,,Name in Tifinagh,visible text that is not in the reference
+plaques_039,left out,,Part of an Arabic text,"cut off, no complete word"
+plaques_042,corrected,Cafe - Restaurant,Café - Restaurant,accent is visible
+signs_004,corrected,CLERMONT-F0,CLERMONT-FD,"raised letter D, not a zero"
+signs_006,corrected,7.5t,"7,5t",comma on the sign
+signs_006,corrected,CONTROLES,CONTRÔLES,accent is visible
+signs_006,corrected,FREQUENTS,FRÉQUENTS,accent is visible
+signs_008,added,,9,sign that is readable without zooming
+storefronts_001,corrected,School Music,School of Music,"missing word (small ""of"")"
+storefronts_001,added,,Offices / John F. Seelie / & Assoc. / The / Carriage / Trade,sign that is readable without zooming
+storefronts_004,added,,CORNERSTONE / HONK IF YOU,sign that is readable without zooming
+storefronts_007,added,,POOL Party / Pool Available For / Open Party,sign that is readable without zooming
+storefronts_010,corrected,& Co,& Co.,missing full stop
+storefronts_010,added,,elevate,sign that is readable without zooming
+storefronts_011,added,,ARROWHEAD / OPEN / ARROWHEAD / CERAKOTE / ENGRAVING,sign that is readable without zooming

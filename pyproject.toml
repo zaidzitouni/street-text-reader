@@ -1,0 +1,35 @@
+[project]
+name = "street-text-reader"
+version = "1.1.0"
+description = "Read text in street photos for people with low vision"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.4",
+    # The MSER detector of OpenCV 5.0 finds no region at all; 5.1 works again.
+    "opencv-python-headless>=4.10,!=5.0.*",
+    "pytesseract>=0.3.13",
+    "scipy>=1.18.1",
+]
+
+[project.optional-dependencies]
+download = ["requests>=2.34.2"]
+
+[project.scripts]
+street-text-reader = "street_text_reader.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "requests>=2.34.2", "ruff", "ty"]
+
+[build-system]
+requires = ["uv_build>=0.11,<1"]
+build-backend = "uv_build"
+
+[tool.ruff.lint]
+extend-select = ["PTH", "DTZ", "A", "I", "B", "UP"]
+
+[tool.pytest]
+strict = true
+testpaths = ["tests"]
+markers = ["tesseract: needs the Tesseract program"]

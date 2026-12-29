@@ -1,0 +1,351 @@
+% =============================================================================
+% Beamer presentation: Reading text in public places (low vision)
+% Compile (from docs/presentation/) :   latexmk -pdf presentation.tex
+% Tables, charts and numbers: results/benchmark/ (street-text-reader report)
+% =============================================================================
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[british]{babel}
+\usepackage{csquotes}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\graphicspath{{../figures/}{../../results/benchmark/}}
+% TikZ styles are defined here, because "#1" is not allowed inside a frame
+\tikzset{block/.style={draw, rounded corners=3pt, minimum width=2.15cm, minimum height=1.3cm,
+  align=center, font=\small, fill=#1}, block/.default=gray!8,
+  link/.style={-{Stealth[length=2.2mm]}, thick}}
+
+% --- Plain theme with high contrast, as the subject is readability ---------
+\usetheme{default}
+\definecolor{ink}{HTML}{1B2A41}
+\definecolor{accent}{HTML}{C44E52}
+\definecolor{soft}{HTML}{5B6B80}
+\setbeamercolor{frametitle}{fg=white,bg=ink}
+\setbeamercolor{title}{fg=ink}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{normal text}{fg=ink}
+\setbeamerfont{frametitle}{series=\bfseries,size=\large}
+\setbeamertemplate{frametitle}{\nointerlineskip\begin{beamercolorbox}[wd=\paperwidth,ht=2.4ex,dp=1.2ex,leftskip=1em]{frametitle}\insertframetitle\end{beamercolorbox}}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{\hfill{\scriptsize\color{soft}\insertframenumber/\inserttotalframenumber}\hspace{1em}\vspace{0.6em}}
+\setbeamertemplate{itemize items}[circle]
+% Captions of tables are hidden: too long for slides (see the report)
+\setbeamertemplate{caption}{}
+
+\input{../../results/benchmark/numbers.tex}
+\newcommand{\benchmarktable}[1]{\input{../../results/benchmark/#1}}
+\newcommand{\important}[1]{{\Large\bfseries\color{accent}#1}}
+
+\title{Reading Information in Public Places\\for People with Low Vision}
+\subtitle{Detection and recognition of text in street scenes}
+\author{Zitouni Zaid, Zerrif Haitam, Zbayar Ziad}
+\date{December 2026}
+
+\begin{document}
+
+\begin{frame}[plain]
+\titlepage
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{The problem}
+\begin{columns}[T]
+\column{0.55\textwidth}
+\begin{itemize}
+\item Street name, number, direction, shop: information that was \alert{made to be seen}
+\item OCR works well on documents: white page, black text, straight lines
+\item A street photo has none of these properties:
+  \begin{itemize}
+  \item little text among leaves, bricks and cars
+  \item shadows, backlight, night
+  \item different polarities, typefaces and perspectives
+  \end{itemize}
+\end{itemize}
+\column{0.42\textwidth}
+\includegraphics[width=\linewidth]{detection_006.png}
+\end{columns}
+\vfill
+\textbf{Goal:} photo $\rightarrow$ text in an accessible form, with Python, OpenCV, NumPy, SciPy, Matplotlib and Tesseract.
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{The data: \photoCount{} annotated photographs}
+\begin{columns}[T]
+\column{0.5\textwidth}
+\begin{itemize}
+\item Source: \alert{Wikimedia Commons}, free licences only
+\item Author and licence of each photo in \texttt{SOURCES.csv}
+\item French and Moroccan scenes, some with bilingual signs
+\item Reference: the exact text, line by line
+\item Rule: \emph{all signage that can be read without zooming} (no vehicles, no stickers)
+\end{itemize}
+\column{0.45\textwidth}
+\centering
+\begin{tabular}{lr}
+\toprule
+Category & Photos \\
+\midrule
+street plaques & 35 \\
+road signs & 7 \\
+storefronts & 5 \\
+house numbers & 3 \\
+\midrule
+total & 50 \\
+\bottomrule
+\end{tabular}
+\end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Architecture: a modular pipeline}
+\centering
+\begin{tikzpicture}
+\node[block] (a) {1. Acquisition\\\scriptsize gray, 1600 px};
+\node[block=blue!8, right=0.4cm of a] (p) {2. Preprocessing\\\scriptsize noise,\\\scriptsize contrast};
+\node[block=green!10, right=0.4cm of p] (l) {4. Localization\\\scriptsize MSER,\\\scriptsize morphology};
+\node[block=green!10, right=0.4cm of l] (o) {3+5. Binarization\\\scriptsize + OCR\\\scriptsize by region};
+\node[block, right=0.4cm of o] (r) {6. Presentation\\\scriptsize accessible};
+\node[block=red!8, below=0.8cm of r] (e) {7. Evaluation};
+\draw[link, dashed] (a) -- (p); \draw[link, dashed] (p) -- (l); \draw[link] (l) -- (o); \draw[link] (o) -- (r);
+\draw[link] (a.south) -- ++(0,-0.35) -| (l.south);
+\draw[link, dashed] (r) -- (e);
+\end{tikzpicture}
+\vfill
+\begin{itemize}
+\item One module per step, methods \alert{exchangeable by name}: systematic comparisons
+\item Dashed: compared, but not used in the final configuration
+\item Reproducible: fixed versions (\texttt{uv.lock}), Docker image with Tesseract
+\item A trap: MSER in OpenCV 5.0 finds \alert{nothing}; 4.14 and 5.1 work
+\end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{How do we measure?}
+\begin{itemize}
+\item \textbf{CER / WER}: Levenshtein distance in characters / words
+  \begin{itemize}\item can exceed 1: every \emph{invented} character counts\end{itemize}
+\item \textbf{Precision, recall and F1 of the words}, whatever the order:
+\[ P = \frac{|R\cap H|}{|H|}\qquad \text{Recall} = \frac{|R\cap H|}{|R|}\qquad F_1=\frac{2\,P\cdot\text{Recall}}{P+\text{Recall}} \]
+  \begin{itemize}
+  \item \alert{recall}: how much of the displayed information do I receive?
+  \item \alert{precision}: can I trust what is read?
+  \end{itemize}
+\item \textbf{Statistics}: medians, 95\,\% interval by bootstrap, paired Wilcoxon test against the baseline
+\end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Starting point: Tesseract on the unchanged photo}
+\begin{columns}[c]
+\column{0.48\textwidth}
+\textbf{psm 3} (default, \enquote{page}):\\
+nothing at all for \important{32/50} photos
+\vspace{1em}
+
+\textbf{psm 11} (scattered text):\\
+\important{5\,586} words read, \important{367} expected
+\vspace{1em}
+
+Median precision: \important{\basePrecision}\\
+Median F1: \important{\baseFMedian}
+\column{0.5\textwidth}
+\begin{block}{The finding}
+Tesseract \emph{can} read this text.\\
+What prevents it is \alert{the rest of the image}: it sees letters in trees, facades and paving stones.
+\end{block}
+\end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Preprocessing: noise and contrast}
+\centering
+\includegraphics[width=0.92\linewidth]{denoising_zoom_024.png}
+\begin{itemize}\small
+\item Noise is estimated automatically (Immerkær) and sets the strength of NLM
+\item Noise added to 44 clean photos: \alert{NLM} is best against Gaussian noise (SSIM 0.81), the \alert{median} against salt and pepper (0.89)
+\item CLAHE instead of global equalization: shadows and reflections
+\item On the whole photo, the best preprocessing (bilateral + CLAHE) raises the median F1 only from \baseFMedian{} to 0.042: precision stays near \alert{2\,\%}, because the trees improve as well
+\end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Binarization: global or local}
+\begin{columns}[c]
+\column{0.6\textwidth}
+\includegraphics[width=\linewidth]{binarization_024.png}
+\column{0.38\textwidth}
+\includegraphics[width=\linewidth]{histogram_024.png}
+\end{columns}
+\begin{itemize}\small
+\item Shadow: the two modes of the histogram are \alert{shadow and light}, not text and ground
+\item On the whole photo, local methods turn masonry into strokes: \alert{26 to 28 of 50 photos get worse}
+\item \textbf{Polarity}: the text is the class with more objects of the size of a character
+\item \textbf{Morphology}: remove the \alert{frames} of plaques, or Tesseract may read \emph{nothing}
+\end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{The decisive step: find the text}
+\begin{columns}[T]
+\column{0.5\textwidth}
+\textbf{Mathematical morphology}
+\begin{itemize}\small
+\item morphological gradient $\rightarrow$ edges
+\item remove long lines (frames)
+\item horizontal \alert{closing}: letters of a line join
+\end{itemize}
+\textbf{MSER}
+\begin{itemize}\small
+\item regions whose shape is stable when the threshold changes
+\item joined into lines (height, alignment, gap)
+\end{itemize}
+\textbf{Common check}
+\begin{itemize}\small
+\item at least 2 characters of \alert{similar height on one base line}
+\item projection profile to separate two lines
+\end{itemize}
+\column{0.48\textwidth}
+\includegraphics[width=\linewidth]{detection_006.png}
+
+{\scriptsize Left: MSER. Right: morphology. Red: rejected. Green: accepted.}
+\end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Read region by region}
+\begin{columns}[c]
+\column{0.55\textwidth}
+\begin{enumerate}
+\item crop with a margin
+\item scale: line of \alert{48 px}
+\item binarize the region alone
+\item remove objects that \alert{touch the edge} (frame, arrow)
+\item Tesseract in the mode \enquote{single line} (psm 7)
+\item keep words with a confidence of 50 or more
+\end{enumerate}
+\vspace{0.6em}
+In a small region the light is nearly even, so a global threshold (Otsu) works again.
+\column{0.4\textwidth}
+\centering
+\includegraphics[height=0.78\textheight]{regions_006.png}
+\end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Results on \photoCount{} photos}
+\benchmarktable{table_main.tex}
+\vspace{-0.4em}
+\begin{columns}[c]
+\column{0.55\textwidth}
+\includegraphics[width=\linewidth]{progress.pdf}
+\column{0.43\textwidth}
+\begin{itemize}\small
+\item Median F1: \alert{\baseFMedian{} $\rightarrow$ \finalFMedian} (about $\times$\factorF)
+\item \finalBetter{} photos better, \finalEqual{} equal, \finalWorse{} worse
+\item Wilcoxon: $p$ \finalP
+\end{itemize}
+\end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{All variants of the localization}
+\benchmarktable{table_localization.tex}
+\vspace{-0.3em}
+{\small F1: median and 95\,\% interval; $+/=/-$: photos better, equal, worse than the baseline; $p$: paired Wilcoxon test.}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Which localization, which binarization?}
+\begin{columns}[c]
+\column{0.45\textwidth}
+\includegraphics[width=\linewidth]{precision_recall.pdf}
+\column{0.53\textwidth}
+\begin{itemize}\small
+\item \alert{MSER beats morphology}: better on 18 photos, worse on 8 ($p = 0.04$)
+\item Both together: no clear gain ($p = 0.90$), but 26 regions per photo instead of 17
+\item Binarization by region: the intervals \alert{overlap}
+\item Colour and CLAHE channels: help on single photos, but the median F1 falls to 0.333
+\item Lesson: on 6 images morphology seemed better. \alert{Do not tune on a few examples.} Our score is also optimistic: tuned and measured on the same photos
+\end{itemize}
+\end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{By category}
+\centering
+\benchmarktable{table_categories.tex}
+\begin{itemize}\small
+\item Plaques and signs (42 photos): clear progress in precision and recall
+\item Storefronts: two photos read fairly well, three not at all (decorative typefaces, neon)
+\item House numbers: only one of 3 photos gives a correct word
+\end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Failures: localization or recognition?}
+\begin{columns}[c]
+\column{0.55\textwidth}
+\includegraphics[width=\linewidth]{failures.png}
+\column{0.43\textwidth}
+\small
+Test: give Tesseract the text \alert{cropped by hand}
+\begin{itemize}
+\item read $\Rightarrow$ failure of the \textbf{localization}, can be corrected: Arabic (STOP), backlight, white letters on gold
+\item not read $\Rightarrow$ limit of the \textbf{recognition}: painted Arabic, neon, text of 6 to 8 px
+\end{itemize}
+Changes: minimum height 0.5\,\%, at most 40 regions, additional channels as an option
+\end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Accessible presentation}
+\centering
+\includegraphics[width=0.72\linewidth]{card_006.png}
+\begin{itemize}\small
+\item Yellow on black (contrast 16.6:1, above the 7:1 of WCAG level AAA), very large letters, one piece of information per line
+\item Numbered regions, so that a companion can check each line; plain text for screen readers
+\end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Limits and outlook}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\textbf{Limits}
+\begin{itemize}\small
+\item median photo: two of five words found, half of the words read are correct
+\item Arabic, engraved letters, neon, very small text
+\item 50 photos, small categories, no separate test set
+\end{itemize}
+\column{0.48\textwidth}
+\textbf{Outlook}
+\begin{itemize}\small
+\item measure once on new photos
+\item check of lines for Arabic + language \texttt{ara}
+\item learned detectors (EAST, CRAFT): the module can be replaced
+\item speech synthesis
+\item real time: read only where the user aims
+\end{itemize}
+\end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Conclusion}
+\begin{itemize}
+\item A complete pipeline, from the photo to an accessible presentation
+\item Measuring each step showed that \alert{finding the text is decisive}, not improving the whole image
+\item Median F1: \important{\baseFMedian} $\rightarrow$ \important{\finalFMedian}, better on \finalBetter{} of \photoCount{} photos
+\item An analysis of the failures that separates localization from recognition and sets the priorities
+\end{itemize}
+\vfill
+\centering
+\texttt{uv run street-text-reader read photo.jpg -{}-card card.png}
+\end{frame}
+
+\end{document}

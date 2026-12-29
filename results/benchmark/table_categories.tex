@@ -1,0 +1,20 @@
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{lrcccccc}
+\toprule
+ & & \multicolumn{2}{c}{Median F1} & \multicolumn{2}{c}{Median precision} & \multicolumn{2}{c}{Median recall} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-8}
+Category & $n$ & base & final & base & final & base & final \\
+\midrule
+numbers & 3 & 0.00 & 0.00 & 0.00 & 0.00 & 0.00 & 0.00 \\
+plaques & 35 & 0.02 & 0.40 & 0.01 & 0.40 & 0.15 & 0.40 \\
+signs & 7 & 0.02 & 0.80 & 0.01 & 1.00 & 0.29 & 0.71 \\
+storefronts & 5 & 0.09 & 0.00 & 0.05 & 0.00 & 0.32 & 0.00 \\
+\midrule
+\textbf{all} & 50 & 0.02 & 0.42 & 0.01 & 0.50 & 0.14 & 0.40 \\
+\bottomrule
+\end{tabular}
+\caption{Baseline (Tesseract psm 11 on the unchanged photo) and final configuration (localization: mser + otsu), by category.}
+\label{tab:categories}
+\end{table}
