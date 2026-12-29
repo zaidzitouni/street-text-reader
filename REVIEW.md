@@ -117,4 +117,3 @@ polarity tests and the synthetic test images.
 - The GitHub workflow and the downloader against the real service.
 - `latexmk` directly in `docs/`: my LaTeX program may only read the folder of the document. I
   compiled copies with adjusted paths, without errors.
-- There is no licence file for the code. Choose one before others use the repository.

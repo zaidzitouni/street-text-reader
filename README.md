@@ -134,6 +134,8 @@ contain Arabic or Chinese; with `fra+eng`, these words always count as missed.
 
 ## Data and Licences
 
+The code is under the MIT License (see `LICENSE`). The photos are not; they keep their own licences:
+
 Photos from Wikimedia Commons: CC0, public domain, CC BY or CC BY-SA. `data/SOURCES.csv` names
 the author, licence and page of each photo. Derived images stay under these licences. The
 texts in `data/ground_truth/` keep the language of the signs. They contain all signage that can be
